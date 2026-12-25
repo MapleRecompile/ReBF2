@@ -62,7 +62,7 @@ export function favoriteIds(data){
     return new Set(data)
 }
 
-function publicIPv4(ip){
+export function publicIPv4(ip){
     if(typeof ip!=='string'||ip.split('.').length!==4||
         !ip.split('.').every(s=>/^\d{1,3}$/.test(s)&&String(+s)===s&&+s<256))return false
     const [a,b,c]=ip.split('.').map(Number)

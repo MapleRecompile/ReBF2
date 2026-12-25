@@ -70,3 +70,48 @@ export async function keepOptions(store,request=fetch){
         }
     }
 }
+
+// Online accounts live beside LocalPlayer in numbered profile folders. Mirror
+// those folders and the last selected account to one private launcher file.
+const accountRoot='c:/documents and settings/player/my documents/battlefield 2/profiles/'
+export const accountFile=path=>path==='global.con'||
+    /^(?!0*1\/)\d{1,4}\/[a-z0-9_-]{1,40}\.con$/.test(path)
+export function packAccounts(entries){
+    const files={}
+    for(const [path,data] of entries){
+        const name=path.startsWith(accountRoot)?path.slice(accountRoot.length):''
+        if(!accountFile(name))continue
+        let text=''
+        for(const byte of data)text+=String.fromCharCode(byte)
+        files[name]=btoa(text)
+    }
+    return JSON.stringify(files)
+}
+export function unpackAccounts(text){
+    const files=JSON.parse(text)
+    if(!files||typeof files!=='object'||Array.isArray(files))throw Error('Invalid saved accounts')
+    return Object.entries(files).map(([name,data])=>{
+        if(!accountFile(name)||typeof data!=='string')throw Error('Invalid saved accounts')
+        return [accountRoot+name,Uint8Array.from(atob(data),c=>c.charCodeAt(0))]
+    })
+}
+export async function keepAccounts(store,request=fetch){
+    const response=await request('./accounts')
+    if(!response.ok)throw Error('Cannot read saved accounts')
+    let previous
+    if(response.status!==204){
+        previous=await response.text()
+        const files=new Map(await store.read())
+        for(const [path,data] of unpackAccounts(previous))files.set(path,data)
+        await store.write([...files])
+    }
+    const save=store.write.bind(store)
+    store.write=async entries=>{
+        await save(entries)
+        const next=packAccounts(entries)
+        if(next===previous)return
+        const result=await request('./accounts',{method:'POST',body:next})
+        if(!result.ok)throw Error('Cannot save accounts')
+        previous=next
+    }
+}

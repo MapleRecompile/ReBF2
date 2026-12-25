@@ -4028,8 +4028,8 @@ function coreCleanupThread(handles,id,release,services){
 }
 
 // In-session DATA_BLOB round trips only. This format is private to
-// this VM. Windows DPAPI records and records from other VMs fail closed.
-function sessionProtection({guest,get,put,alloc,release,teb}){
+// this VM unless the launcher supplies a lasting key. Other records fail closed.
+function sessionProtection({guest,get,put,alloc,release,teb,secret}){
     const buffers=new Map()
     let key
     function free(ptr){
@@ -4081,7 +4081,8 @@ function sessionProtection({guest,get,put,alloc,release,teb}){
         let ptr=0
         try{
             const subtle=globalThis.crypto.subtle
-            key??=subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+            key??=secret?subtle.importKey('raw',secret,'AES-GCM',false,['encrypt','decrypt']):
+                subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
             if(seal){
                 const iv=crypto.getRandomValues(new Uint8Array(12))
                 const plain=new Uint8Array(2+label.length+data.length)
@@ -4727,7 +4728,7 @@ export async function load(read,assets,options={}){
         for(const [name,base] of libs)librariesByHandle.set(base,name)
     }
     indexLibraryHandles()
-    const protection=sessionProtection({guest,get,put,alloc,release,teb})
+    const protection=sessionProtection({guest,get,put,alloc,release,teb,secret:options.accountKey})
     put(teb,0xffffffff);put(teb+4,0xf000000);put(teb+8,0xe800000);put(teb+24,teb)
     const dirs=new Set(['c:','c:/windows','c:/windows/temp','d:','d:/bf2','c:/documents and settings','c:/documents and settings/player','c:/documents and settings/player/my documents'])
     function wideStr(ptr){
@@ -5002,10 +5003,10 @@ export async function load(read,assets,options={}){
     // Startup probes the same parent for Language. Expose the license
     // branch only once the actual Internet handshake has started.
     let joiningInternet=false
-    const installation=options.internet&&options.installationValue?.length?
+    const installation=(options.internet||options.online)&&options.installationValue?.length?
         installationRegistry(bf2Registration(options.installationValue),{handles,next:kernelState.next,str,put,get,guest,onRead:options.onRegistrationRead}):null
     let emptyReceives=0
-    const sockets=offline({thread:()=>threads.id,block:threads.block,lan:options.lan,attachLan:options.attachLan,trace:options.network,guest,view,get,put,str,handles,alloc,teb,next:kernelState.next})
+    const sockets=offline({thread:()=>threads.id,block:threads.block,lan:options.lan,online:options.online,attachLan:options.attachLan,trace:options.network,guest,view,get,put,str,handles,alloc,teb,next:kernelState.next})
     // Import addresses remain bound for this VM. Defer formatting until
     // diagnostics are consumed, rather than allocating two strings per call.
     const bindings=[]
@@ -5149,10 +5150,11 @@ export async function load(read,assets,options={}){
         let value=0,n=0
         if(/^ws(2_32|ock32)[.]dll$/i.test(dll)){
             const result=sockets(s,arg)
-            if(installation&&s==='sendto'&&result.value>0)joiningInternet=true
+            if(installation&&result.value>0&&(s==='sendto'&&!options.online?.service(get(arg(4)+4))||
+                s==='send'&&options.online))joiningInternet=true
             // The join handshake spins on nonblocking UDP without Present.
             // Return to the worker event loop so WebTransport can deliver replies.
-            if((options.lan||options.internet)&&(s==='recvfrom'||s==='recv'||s==='select')){
+            if((options.lan||options.internet||options.online)&&(s==='recvfrom'||s==='recv'||s==='select')){
                 if(result.value>0)emptyReceives=0
                 else emptyReceives++
             }
@@ -6899,7 +6901,7 @@ export async function load(read,assets,options={}){
                 if(frameThreads)runStart=w.count()
                 const startRun=timed&&performance.now()
                 const status=histogram&&!timed?runSlice():batch?
-                    batch(10000,threads.id,Math.min(limit,threads.count>1?quantum:limit,options.lan?networkCheck:limit)):
+                    batch(10000,threads.id,Math.min(limit,threads.count>1?quantum:limit,options.lan||options.online?networkCheck:limit)):
                     w.run(10000,threads.id)
                 if(timed){
                     const ms=performance.now()-startRun
@@ -6994,7 +6996,7 @@ export async function load(read,assets,options={}){
                     finishThread(r[0])
                 }
                 else if(status)throw Error('guest fault '+status)
-                if(options.lan&&w.count()>=networkCheck){
+                if((options.lan||options.online)&&w.count()>=networkCheck){
                     networkCheck=w.count()+50000
                     const turn=networkTurn()
                     if(turn)await turn
