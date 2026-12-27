@@ -19,6 +19,9 @@ export function installBridge(server,prefix,open){
             const events={
                 signal:controller.signal,
                 notify:row=>send(JSON.stringify(row)),
+                raw(bytes,sent,lossy){
+                    if(client.readyState===1&&!(lossy&&client.bufferedAmount>=524288))client.send(bytes,()=>sent?.())
+                },
                 receive:(src,dst,data,ip)=>send(encode(ip,src,dst,data)),
                 fail:message=>client.close(1011,String(message).slice(0,60))
             }
@@ -27,6 +30,7 @@ export function installBridge(server,prefix,open){
             client.on('message',async (data,binary)=>{
                 try{
                     if(binary){
+                        if(session?.raw)return session.raw(new Uint8Array(data))
                         const packet=decode(data)
                         if(!session||!packet)throw Error('Invalid packet')
                         session.send(packet)

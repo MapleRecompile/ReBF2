@@ -1,3 +1,4 @@
+import {onlineStreams} from './online.mjs'
 // In-memory IPv4 datagrams and loopback streams. No access to host DNS or network devices.
 // RecompCore: winsock
 // Winsock 2 on 32-bit Windows. fd_set uses a count followed by SOCKET words.
@@ -248,15 +249,17 @@ function coreLoopbackStreams({guest,view,get,put,handles,next,error}){
     return {open:()=>add(socket()),dispatch}
 }
 // End RecompCore
-export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,put,str,handles,alloc,teb,next}){
+export function offline({lan,online,block,thread=()=>1,attachLan,trace,guest,view,get,put,str,handles,alloc,teb,next}){
     const loop=0x0100007f
     const span=(p,n)=>coreSocketSpan(guest,p,n)
     const streams=coreLoopbackStreams({guest,view,get,put,handles,next,error:code=>put(teb+52,code)})
+    const net=online?onlineStreams({online,guest,view,get,put,handles,block,error:code=>put(teb+52,code)}):null
     const streamWords=new Map(Object.entries({bind:3,connect:3,listen:2,accept:3,getsockname:3,
         getpeername:3,ioctlsocket:3,send:4,recv:4,shutdown:2,closesocket:1,setsockopt:5,
         getsockopt:5,sendto:6,recvfrom:6}))
     const close=(id,sock)=>{
         if(sock.port)lan?.release?.(sock.port)
+        if(sock.port)online?.release(sock.port)
         handles.delete(id)
     }
     function freePort(id){
@@ -289,6 +292,7 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
         if(lan)lan.receive=(port,dest,bytes,source=lan.peer)=>deliver(port,dest,bytes,source)
     }
     attach(lan)
+    if(online)online.receive=(ip,src,dst,data)=>deliver(src,dst,data,ip)
     attachLan?.(attach)
     if(!trace)return dispatch
     // Bounded metadata only. Never record player data or packet bodies.
@@ -315,6 +319,17 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
     function dispatch(s,arg){
         const [a,b,c,d]=[0,1,2,3].map(arg)
         let n=0,value=0,delay=null
+        const stream=net&&streamWords.has(s)?handles.get(a):null
+        if(stream?.tcp){
+            const words=streamWords.get(s)
+            if(s==='setsockopt'||s==='getsockopt')
+                return {n:words,value:net.option(s==='getsockopt',stream,c,d,arg(4)),delay}
+            if(s==='connect'&&!stream.peer&&!stream.pending&&(c|0)>=16&&span(b,16)&&
+                view.getUint16(b,true)===2&&get(b+4)!==loop)
+                return {n:words,value:net.connect(stream,get(b+4),view.getUint16(b+2)),delay}
+            if(stream.remote&&['connect','send','sendto','recv','recvfrom','shutdown','closesocket'].includes(s))
+                return {n:words,value:net.dispatch(s,a,b,c,d),delay}
+        }
         if(streamWords.has(s)&&handles.get(a)?.tcp)
             return {n:streamWords.get(s),value:streams.dispatch(s,a,b,c,d),delay}
         switch(s){
@@ -339,7 +354,7 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
                         const count=ready()
                         if(count<0)return {value:-1,lastError:10038}
                         return count||undefined
-                    },ms,0,!!lan)
+                    },ms,0,!!lan||!!online)
                 }else if(Number.isFinite(ms))delay=ms
             }
             break
@@ -395,7 +410,8 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
                 if(view.getUint16(address,true)!==2){value=-1;put(teb+52,10047);break}
                 const addr=get(address+4)
                 const local=addr===loop||lan&&addr===lan.addr
-                if(!local&&(!lan||!reachable(addr)&&(lan.internet||![0xffffffff,0xff00560a].includes(addr)))){
+                const outside=online&&!local&&!(lan&&(reachable(addr)||[0xffffffff,0xff00560a].includes(addr)))
+                if(!local&&!outside&&(!lan||!reachable(addr)&&(lan.internet||![0xffffffff,0xff00560a].includes(addr)))){
                     value=-1;put(teb+52,10051);break
                 }
                 if(c>65507){value=-1;put(teb+52,10040);break}
@@ -404,7 +420,7 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
                 if(!sock.port){value=-1;put(teb+52,10048);break}
                 const bytes=guest.slice(b,b+c)
                 if(local)deliver(sock.port,port,bytes,addr)
-                else if(lan.send(sock.port,port,bytes,addr)===false){put(teb+52,10035);value=-1;break}
+                else if(outside?online.udp(sock.port,port,bytes,addr)===false:lan.send(sock.port,port,bytes,addr)===false){put(teb+52,10035);value=-1;break}
                 value=c
             }else{
                 if(address&&(!span(address,16)||!span(size,4)||(get(size)|0)<16)){
@@ -475,13 +491,16 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
             }else if(a&&(!span(a,1)||!guest.subarray(a,a+65536).includes(0))){put(teb+52,10014);break}
             const name=reverse?'localhost':a?str(a).toLowerCase():''
             const address=ipv4(name)
-            if(!['','localhost','offline','127.0.0.1'].includes(name)&&!(lan&&(address===lan.addr||reachable(address)))){put(teb+52,11001);break}
+            // Winsock parses dotted addresses without DNS. Joining a listed server relies on it.
+            const service=reverse||!online?undefined:online.lookup(name)??address??undefined
+            if(service===undefined&&!['','localhost','offline','127.0.0.1'].includes(name)&&!(lan&&(address===lan.addr||reachable(address)))){put(teb+52,11001);break}
             const k='ws.hostent.'+thread()
-            if(!handles.has(k))handles.set(k,alloc(48))
+            const size=online?288:48
+            if(!handles.has(k))handles.set(k,alloc(size))
             value=handles.get(k)
-            guest.fill(0,value,value+48)
+            guest.fill(0,value,value+size)
             put(value,value+32);put(value+4,value+16);put(value+8,0x40002)
-            put(value+12,value+20);put(value+20,value+28);put(value+28,address??(lan&&name==='offline'?lan.addr:loop))
+            put(value+12,value+20);put(value+20,value+28);put(value+28,service??address??(lan&&name==='offline'?lan.addr:loop))
             guest.set(new TextEncoder().encode(name||'offline'),value+32)
             break
         }
@@ -514,6 +533,7 @@ export function offline({lan,block,thread=()=>1,attachLan,trace,guest,view,get,p
                 handles.delete('ws.startups')
                 for(const [id,h] of handles){
                     if(h?.udp)close(id,h)
+                    else if(h?.remote)net.dispatch('closesocket',id)
                     else if(h?.tcp)streams.dispatch('closesocket',id)
                 }
             }

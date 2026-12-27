@@ -27,10 +27,12 @@ if not exist "%CHROME%" (
 set "BF2_D3DX=1"
 if not defined BF2_EFFECT_CACHE set "BF2_EFFECT_CACHE=1"
 if not defined BF2_WASM_MODE set "BF2_WASM_MODE=eager"
+set "BF2_ONLINE_ARG="
+if "%~1"=="--online" set "BF2_ONLINE_ARG=--online"
 if "%~1"=="--spawn-test" (
     node tools\browser.mjs --spawn-test --offline-audio
 ) else (
-    node tools\browser.mjs --interactive --account --audio
+    node tools\browser.mjs --interactive --account --audio %BF2_ONLINE_ARG%
 )
 if errorlevel 1 goto failed
 popd

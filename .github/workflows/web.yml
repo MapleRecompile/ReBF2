@@ -129,6 +129,8 @@ jobs:
           node tests/transport.mjs
           node tests/lan.mjs
           node tests/udp_bridge.mjs
+          node tests/online.mjs
+          node tests/saved_accounts.mjs
           node tests/local_rooms.mjs
           node tests/public_server.mjs
           node tests/directory.mjs

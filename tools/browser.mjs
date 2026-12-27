@@ -2,6 +2,8 @@ import {sweepClicks,sweepControl} from './sweep_control.mjs'
 import {publicServer} from './public_server.mjs'
 import {localRooms} from './local_rooms.mjs'
 import {installBridge} from './udp_bridge.mjs'
+import {onlineSession} from './online_bridge.mjs'
+import {accountKey,savedAccounts} from './saved_accounts.mjs'
 import {playFailure} from './play_failure.mjs'
 import {mapPreviews} from './map_previews.mjs'
 import {favorites} from './directory_favorites.mjs'
@@ -29,6 +31,8 @@ if(!wasmOptions.has(wasmMode))throw Error('unknown Wasm compiler mode')
 const wasmFlags=wasmOptions.get(wasmMode)
 const offlineAudio=process.argv.includes('--offline-audio')
 const interactive=process.argv.includes('--interactive')
+const online=process.argv.includes('--online')
+if(online&&!interactive)throw Error('--online requires --interactive')
 const threadedGPU=process.argv.includes('--render-worker')||
     (process.env.BF2_D3DX==='1'&&process.env.BF2_INLINE_GPU!=='1')
 const sceneCapture=process.argv.includes('--scene-capture')
@@ -121,6 +125,7 @@ if(process.env.BF2_JOIN==='1'){
     if(room?.seat!==2)throw Error('BF2_JOIN requires seat 2')
     room.join=true
 }
+let savedKey
 const optionDir=interactive&&!room?'build/local-options':null
 const base='/'+randomUUID()+'/'
 const prefix=packedRoot?base+'client/':base
@@ -187,6 +192,16 @@ const server=createServer(async(req,res)=>{
     }
     if(interactive&&path==='internet-favorites')
         return favorites(req,res,'build/local-options','http://127.0.0.1:'+server.address().port)
+    if(online&&path==='accounts')
+        return savedAccounts(req,res,'build/local-options','http://127.0.0.1:'+server.address().port)
+    if(online&&path==='account-key'){
+        res.setHeader('Cache-Control','no-store')
+        try{return res.end(await (savedKey??=accountKey('build/local-options')))}catch(err){
+            savedKey=null
+            console.error('Saved password key',err.message)
+            return res.writeHead(500).end()
+        }
+    }
     if(optionDir&&path.startsWith('option-')&&optionNames.includes(path.slice(7))){
         const file=optionDir+'/'+path.slice(7)+'.con'
         res.setHeader('Cache-Control','no-store')
@@ -319,11 +334,11 @@ const server=createServer(async(req,res)=>{
         const visitor=await local?.resume()
         if(visitor)out.textContent='Joining local server · F8 to leave'
         const candidate=(${candidate.toString()})
-        const installationValue=joining?.internet&&${interactive}?
+        const installationValue=(joining?.internet||${online}&&!localRoom&&!visitor)&&${interactive}?
             await (await import('./desktop.mjs')).askInstallationValue():null
         if(joining)progress('Checking server directory')
         const canvas=view.transferControlToOffscreen()
-        w.postMessage({canvas,stationary:${stationary},packed:${!!packedRoot},tracePages:${process.argv.includes('--trace-pages')},engineModule,installationValue,coreSeed:${coreSeed},coreSystemParameters:${process.argv.includes('--core-system-parameters')},entryDiagnostics:${process.argv.includes('--entry-diagnostics')},mapTest:${!!mapTest},missingPreviews:${JSON.stringify(previews?.missing||[])},desktop:${interactive},room:localRoom||visitor||joining,netTrace:${process.argv.includes('--net-trace')},useEffects:${!!effects},prefetch:${process.env.BF2_PREFETCH!=='0'},threadedGPU:${threadedGPU},play:${interactive},benchmark:${benchmark},profileClock:${profileClock},sampleWorker:${sampleWorker},splitLoading:${process.argv.includes('--split-loading')},profileCPU:${process.argv.includes('--profile-cpu')},profileTime:${costProfile||process.argv.includes('--profile-time')},costProfile:${costProfile},sceneCapture:${sceneCapture},continueAfterCapture:${spawnTest},audioEnabled:${offlineAudio||process.argv.includes('--audio')},longRun:${interactive||control},control:${control},oman:${process.argv.includes('--oman')},beforeReload:${reloadTest}&&!previous,account:${!!omanTest||process.argv.includes('--account')},frameLimit:${frameLimit},d3dx:${process.env.BF2_D3DX==='1'},replayMode:${replay},smoke:${process.argv.includes('--gpu-test')}},installationValue?[canvas,installationValue.buffer]:[canvas])
+        w.postMessage({canvas,stationary:${stationary},packed:${!!packedRoot},tracePages:${process.argv.includes('--trace-pages')},engineModule,installationValue,coreSeed:${coreSeed},coreSystemParameters:${process.argv.includes('--core-system-parameters')},entryDiagnostics:${process.argv.includes('--entry-diagnostics')},mapTest:${!!mapTest},missingPreviews:${JSON.stringify(previews?.missing||[])},desktop:${interactive},online:${online},room:localRoom||visitor||joining,netTrace:${process.argv.includes('--net-trace')},useEffects:${!!effects},prefetch:${process.env.BF2_PREFETCH!=='0'},threadedGPU:${threadedGPU},play:${interactive},benchmark:${benchmark},profileClock:${profileClock},sampleWorker:${sampleWorker},splitLoading:${process.argv.includes('--split-loading')},profileCPU:${process.argv.includes('--profile-cpu')},profileTime:${costProfile||process.argv.includes('--profile-time')},costProfile:${costProfile},sceneCapture:${sceneCapture},continueAfterCapture:${spawnTest},audioEnabled:${offlineAudio||process.argv.includes('--audio')},longRun:${interactive||control},control:${control},oman:${process.argv.includes('--oman')},beforeReload:${reloadTest}&&!previous,account:${!!omanTest||process.argv.includes('--account')},frameLimit:${frameLimit},d3dx:${process.env.BF2_D3DX==='1'},replayMode:${replay},smoke:${process.argv.includes('--gpu-test')}},installationValue?[canvas,installationValue.buffer]:[canvas])
         const targets=previous?${JSON.stringify(afterClicks)}:${JSON.stringify(clicks)}
         const script=(${menuInput.toString()})(view,targets)
         function frame(data){
@@ -396,7 +411,9 @@ const server=createServer(async(req,res)=>{
                     if(type==='mousedown')view.focus()
                     if(e.cancelable)e.preventDefault()
                     const point=pointer(e)
-                    const tabCandidate=candidate(e,point,view,!!local&&!visitor)
+                    const tab=candidate(e,point,view,!!local&&!visitor)
+                    // BF2's own server list works once the account service is connected.
+                    const tabCandidate=${online}&&tab?.[2]==='internet'?undefined:tab
                     w.postMessage({type,tabCandidate,code:e.code,key:e.key,keyCode:e.keyCode,button:e.button,...point,
                         wheel:type==='wheel'?-120*Math.sign(e.deltaY):0})
                 },{passive:false,signal})
@@ -669,7 +686,7 @@ const server=createServer(async(req,res)=>{
         if(range&&process.env.BF2_LOG_RANGES==='1')console.error('asset-range',...range.slice(1))
         if(range){try{return res.end(catalogue.read(...range.slice(1).map(Number)))}catch{return res.writeHead(416).end()}}
         const gpu=scripts.find(name=>path==='gpu/'+name+'.js')
-        const file=profileTest&&path==='profile-worker.mjs'?'tests/profile-worker.mjs':gpu?'web/gpu/'+gpu+'.js':['rtc.mjs','internet_tab.mjs','internet_menu.mjs','directory.mjs','map_previews.mjs','lan.mjs','transport.mjs','desktop.mjs','effects.mjs','render_queue.mjs','render_worker.mjs','asset_cache.mjs','archive_pages.mjs','archive_prefetch.mjs','archive_worker.mjs','scene_capture.mjs','timing.mjs','audio.mjs','strings.mjs','codec.mjs','threads.mjs','offline.mjs','profiles.mjs','input.mjs','replay.mjs','gpu.mjs','d3d9.mjs',"files.mjs",'boot.mjs','worker.mjs'].includes(path)?'web/'+path:
+        const file=profileTest&&path==='profile-worker.mjs'?'tests/profile-worker.mjs':gpu?'web/gpu/'+gpu+'.js':['rtc.mjs','internet_tab.mjs','internet_menu.mjs','directory.mjs','map_previews.mjs','lan.mjs','online.mjs','transport.mjs','desktop.mjs','effects.mjs','render_queue.mjs','render_worker.mjs','asset_cache.mjs','archive_pages.mjs','archive_prefetch.mjs','archive_worker.mjs','scene_capture.mjs','timing.mjs','audio.mjs','strings.mjs','codec.mjs','threads.mjs','offline.mjs','profiles.mjs','input.mjs','replay.mjs','gpu.mjs','d3d9.mjs',"files.mjs",'boot.mjs','worker.mjs'].includes(path)?'web/'+path:
           ['codec.wasm','vertex.wasm','bf2.wasm','bf2fx.wasm'].includes(path)?webRoot+'/'+path:null;
         if(!file){res.writeHead(404).end();return}
         res.setHeader('Content-Type',path.endsWith('js')?'text/javascript':path.endsWith('.wasm')?'application/wasm':'application/octet-stream')
@@ -689,6 +706,7 @@ if(interactive){
         catch(error){console.error('[BF2 join '+id+'] directory check failed');throw error}
     }
     const stopBridge=installBridge(server,prefix,(msg,events)=>
+        msg.mode==='online'?(online?onlineSession(events):Promise.reject(Error('Start with --online'))):
         msg.mode==='internet'?join(msg.target,events):rooms(msg,events))
     server.once('close',stopBridge)
 }

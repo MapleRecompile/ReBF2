@@ -40,4 +40,7 @@ export BF2_WASM_MODE="${BF2_WASM_MODE:-eager}"
 if [ "${1:-}" = --spawn-test ]; then
     exec node tools/browser.mjs --spawn-test --offline-audio
 fi
+if [ "${1:-}" = --online ]; then
+    exec node tools/browser.mjs --interactive --account --audio --online
+fi
 exec node tools/browser.mjs --interactive --account --audio

@@ -31,6 +31,8 @@ For [local multiplayer](docs/lan.md), choose Create Local on one computer and Jo
 
 For Join Internet, choose a server from bflist.io. The launcher connects directly over UDP and the selected server sees your public IP. Press F8 to return to the list. Currently ONLY support room without anti-cheat.
 
+To log in to a BF2Hub account and use the original server browser, start with `play-bf2hub.bat` on Windows or `./play.sh --online`. See [BF2Hub login](docs/lan.md#bf2hub-login-in-the-download-edition).
+
 ## How to Build
 
 The [C/C++ source snapshot](generated/client/src/) is included. Building requires Python 3.9+ and the Emscripten SDK (tested with 7.0.5). No game installation, EXE, DLL, or runtime memory images are required to compile.
