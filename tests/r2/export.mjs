@@ -12,7 +12,9 @@ const {rows,version}=release(root)
 assert.deepEqual(rows.filter(r=>r.group==='assets').map(r=>r.path),
     [...index.objects,meta].map(o=>o.url.slice(3)))
 assert.deepEqual(rows.filter(r=>r.group==='entry').map(r=>r.path),[manifestPath])
-assert.equal(rows.length,index.objects.length+12)
+assert.equal(rows.length,index.objects.length+13)
+const license=rows.find(r=>r.group==='licenses'&&r.path==='licenses/AGPL-3.0-only.txt')
+assert(license&&readFileSync(root+'/'+license.source).equals(readFileSync(new URL('../../LICENSE',import.meta.url))))
 assert(rows.every(r=>!r.path.includes('bf2.assets')&&!r.path.endsWith('/pack.json')))
 for(const object of index.objects){
     const data=readFileSync(assetPath(root,object.url))

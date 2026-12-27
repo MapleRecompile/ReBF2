@@ -27,7 +27,7 @@ export function release(root){
         const br=['bf2fx','codec'].includes(name)
         add(br?'brotli':'wasm','client/'+version+'/'+name+'.wasm','client/'+name+'.wasm'+(br?'.br':''))
     }
-    for(const name of ['recomp-kit-NOTICE','recomp-kit','v86-source','v86','zlib'])
+    for(const name of ['AGPL-3.0-only','recomp-kit-NOTICE','recomp-kit','v86-source','v86','zlib'])
         add('licenses','licenses/'+name+'.txt')
     add('licenses','client/ZSTD-LICENSE')
     add('entry',manifestPath)

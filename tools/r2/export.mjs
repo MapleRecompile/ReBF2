@@ -15,6 +15,7 @@ for(const name of readdirSync('web').filter(n=>n.endsWith('.mjs')))copyFileSync(
 for(const name of scripts)copyFileSync('web/gpu/'+name+'.js',client+'/gpu/'+name+'.js')
 for(const name of ['menu_input','play_failure'])copyFileSync('tools/'+name+'.mjs',client+'/'+name+'.mjs')
 cpSync('licenses',root+'/licenses',{recursive:true})
+copyFileSync('LICENSE',root+'/licenses/AGPL-3.0-only.txt')
 for(const name of ['bf2fx','vertex','codec']){
     const path=name+'.wasm'
     copyFileSync('build/web/'+path,client+'/'+path)

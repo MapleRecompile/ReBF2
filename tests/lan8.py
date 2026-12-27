@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
+LICENSE = (Path(__file__).resolve().parents[1] / 'LICENSE').read_bytes()
+
 
 def names(z):
     paths = set(z.namelist())
@@ -17,6 +19,7 @@ def names(z):
 def player(path):
     with ZipFile(path) as z:
         files = names(z)
+        assert z.read('LICENSE') == LICENSE
         assert {'web/desktop.mjs', 'tools/local_rooms.mjs', 'tools/public_server.mjs',
                 'tools/udp_bridge.mjs', 'web/internet_menu.mjs', 'play.sh', 'play.bat', 'bf2/'} <= files
         assert not any(p.startswith(('bf2/', 'web/online_', 'web/rtc_', 'cloudflare/', 'tools/lan/'))
@@ -32,8 +35,10 @@ def player(path):
 
 def cloud(path):
     with ZipFile(path) as z:
-        assert names(z) == {'README.md', 'wrangler.jsonc', 'package.json', 'dev.vars.example',
+        assert names(z) == {'README.md', 'LICENSE', 'wrangler.jsonc', 'package.json', 'dev.vars.example',
                             'src/index.mjs', 'src/group.mjs', 'src/directory.mjs', 'quota.mjs'}
+        assert z.read('LICENSE') == LICENSE
+        assert json.loads(z.read('package.json'))['license'] == 'AGPL-3.0-only'
         conf = json.loads(z.read('wrangler.jsonc'))
         assert 'GROUP_SECRET' not in conf['vars']
         assert conf['durable_objects']['bindings'][0]['class_name'] == 'NetworkDirectory'
@@ -44,8 +49,9 @@ def site(path, host):
     with ZipFile(path) as z:
         files = names(z)
         prefix = 'ReBF2/client/'
+        assert z.read(prefix+'licenses/AGPL-3.0-only.txt') == LICENSE
         assert all(re.fullmatch(r'ReBF2(-isolate\.js|\.html|/launch\.css)|images/bf2\.png|'
-                                r'ReBF2/client/(ZSTD-LICENSE|licenses/[\w-]+\.txt|'
+                                r'ReBF2/client/(ZSTD-LICENSE|licenses/(?:[\w-]+|AGPL-3\.0-only)\.txt|'
                                 r'(loader|worker|render_worker|io)\.mjs)', p) for p in files)
         assert z.namelist()[-1] == 'ReBF2.html'
         entry = z.read('ReBF2.html').decode()

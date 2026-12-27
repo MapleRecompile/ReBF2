@@ -2,6 +2,12 @@
 
 A static recompilation of Battlefield 2 to WASM.
 
+## License
+
+ReBF2's own code is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). [Source code](https://github.com/MapleRecompile/ReBF2) is available on GitHub.
+
+Third-party components retain their respective licenses. See the [third-party notices](licenses/) and the [ws license](tools/vendor/ws/LICENSE). The project license does not cover the original Battlefield 2 code, assets or trademarks.
+
 ## How to Run
 
 1. Install Node.js 22 or newer and Chrome with WebGPU support.
