@@ -4,7 +4,7 @@ import {localRooms} from './local_rooms.mjs'
 import {installBridge} from './udp_bridge.mjs'
 import {onlineSession} from './online_bridge.mjs'
 import {accountKey,savedAccounts} from './saved_accounts.mjs'
-import {playFailure} from './play_failure.mjs'
+import {playFailure,playDiagnostics} from './play_failure.mjs'
 import {mapPreviews} from './map_previews.mjs'
 import {favorites} from './directory_favorites.mjs'
 import {storage,cacheKey,serveEffects} from './effect_cache.mjs'
@@ -371,7 +371,8 @@ const server=createServer(async(req,res)=>{
                 out.className=''
                 out.textContent='BF2 stopped. Reload this page to restart.\\n'+failure
             }
-            fetch('result',{method:'POST',body:JSON.stringify(failure?{error:failure}:data)})
+            fetch('result',{method:'POST',body:JSON.stringify(failure?
+                {error:failure,diagnostics:(${playDiagnostics.toString()})(data)}:data)})
         }
         let setRelative,openInternet
         function connectInput(){
@@ -484,6 +485,7 @@ const server=createServer(async(req,res)=>{
         }
         if(interactive&&result.error){
             console.error('BF2 stopped',result.error)
+            if(result.diagnostics)console.error('BF2 diagnostics',JSON.stringify(result.diagnostics))
             return
         }
         if(wasmFlags)result.wasmFlags=wasmFlags

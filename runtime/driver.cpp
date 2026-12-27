@@ -170,7 +170,14 @@ void recomp_cpuid(X86*c){
     case 0x80000000: c->r[R_EAX]=leaf; break;
     }
 }
-void recomp_backedge_poll(){++steps;if(executed()>(BF2_D3DX_ENABLED?120000000000ULL:400000000u))__builtin_trap();}
+// JS owns the session budget (unlimited for interactive play). A translated
+// loop can run without returning to the dispatcher, so guard only the current
+// slice. Each poll accounts for 4096 backedges across the current thread.
+static unsigned slicePolls;
+void recomp_backedge_poll(){
+    ++steps;
+    if(++slicePolls > (1u << 20))__builtin_trap(); // over 2^32 backedges in one slice
+}
 // REP has no intermediate scheduler boundary. Use bulk memory only when
 // every element lies in the arena and the copy observes the same source
 // bytes as the directional x86 loop. Otherwise let x86.h run that loop.
@@ -417,6 +424,7 @@ static unsigned edgeDelay=1,edgeSeed=0x58a3b71du;
 
 // 0 slice completed, 1 import, 10 returned, other values are explicit errors
 static unsigned run_slice(unsigned budget,unsigned thread) {
+    slicePolls=0;
 #ifdef BF2_CHAIN
     Slice slice(budget);
     while(bf2_left && !fault) {

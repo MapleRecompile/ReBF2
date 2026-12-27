@@ -121,6 +121,8 @@ jobs:
           cp -r tests "$RUNNER_TEMP/ReBF2 test/"
           cd "$RUNNER_TEMP/ReBF2 test"
           node tests/initializers.mjs
+          node tests/long_session.mjs
+          node tests/play_failure.mjs
           node tests/stream_manipulators.mjs
           node tests/codec.mjs
       - name: Verify packaged multiplayer without external servers

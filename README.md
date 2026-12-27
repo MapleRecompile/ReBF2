@@ -33,6 +33,8 @@ For Join Internet, choose a server from bflist.io. The launcher connects directl
 
 To log in to a BF2Hub account and use the original server browser, start with `play-bf2hub.bat` on Windows or `./play.sh --online`. See [BF2Hub login](docs/lan.md#bf2hub-login-in-the-download-edition).
 
+If the game stops, copy the `BF2 stopped` and `BF2 diagnostics` lines from the launcher terminal before restarting. Include the release tag, map and last action in your issue. Diagnostics show the last guest block, step count, thread ID, recent host calls and, for WebAssembly traps, available Wasm stack frames. The last guest block may differ from the location of the trap. Review the message for personal information before sharing it.
+
 ## How to Build
 
 The [C/C++ source snapshot](generated/client/src/) is included. Building requires Python 3.9+ and the Emscripten SDK (tested with 7.0.5). No game installation, EXE, DLL, or runtime memory images are required to compile.

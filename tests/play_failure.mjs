@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {playFailure} from '../tools/play_failure.mjs'
+import {playFailure,playDiagnostics} from '../tools/play_failure.mjs'
 
 const game={name:'BF2.exe',last:'0x123',heapBytes:660*1048576,tail:['private']}
 const run=fields=>({records:[{...game,...fields}]})
@@ -15,4 +15,14 @@ for(const check of [playFailure,Function('return ('+playFailure.toString()+')')(
     }
     assert.equal(check({error:'worker stopped'}),'worker stopped')
     assert.equal(check({gpu:{errors:['device lost']}}),'device lost')
+    assert.match(check(run({reason:'unreachable',lastBlock:'d3dx9_25.dll+0x1108ad'})),
+        /Last block: d3dx9_25\.dll\+0x1108ad \(0x123\)/)
+}
+for(const report of [playDiagnostics,Function('return ('+playDiagnostics.toString()+')')()]){
+    assert.equal(report({error:'worker stopped'}),undefined)
+    const wasmStack=['wasm-function[20]:0x1f71b']
+    const imports=[['0x100','0x110','kernel32.dll!CreateFileA']]
+    const fields={steps:120000000001,thread:2,threadCount:4,wasmStack,lastBlock:'d3dx9_25.dll+0x1108ad'}
+    const summary=report(run({...fields,regs:['private'],tail:[[...imports[0],'private']]}))
+    assert.deepEqual(summary,{name:game.name,pc:game.last,...fields,imports})
 }

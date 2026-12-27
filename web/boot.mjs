@@ -6889,7 +6889,7 @@ export async function load(read,assets,options={}){
             put(sp,0xfdfff00);put(sp+4,m.base);put(sp+8,1);put(sp+12,0)
             w.enter(m.base+m.entry,sp)
         }
-        let reason
+        let reason,wasmStack
         startupModule=m.base
         let checkpoint=1000000
         try{
@@ -7013,8 +7013,20 @@ export async function load(read,assets,options={}){
                     quantum=w.count()+50000
                 }
             }
-        }catch(e){reason=e.message}finally{startupModule=0}
+        }catch(e){
+            reason=e.message
+            if(e instanceof WebAssembly.RuntimeError){
+                // Keep only Wasm function indices and offsets, never local launcher URLs.
+                wasmStack=(String(e.stack).match(/wasm-function\[\d+\]:0x[\da-f]+/gi)??[]).slice(0,16)
+            }
+        }finally{startupModule=0}
         const rec={name,reason:reason||'budget',steps:w.count()+restoredSteps,last:hex(w.last()),regs:Array.from(r,hex),tail:recent()}
+        if(wasmStack){
+            rec.wasmStack=wasmStack
+            const pc=w.last()>>>0
+            const owner=Object.entries(modules).find(([,m])=>pc>=m.base&&pc<m.base+m.size)
+            if(owner)rec.lastBlock=owner[0]+'+'+hex(pc-owner[1].base)
+        }
         if(reason==='exit')rec.exitCode=exitCode
         if(reason==='guest fault 6'){
             const target=r[8]>>>0

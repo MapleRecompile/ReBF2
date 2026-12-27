@@ -13,8 +13,19 @@ export function playFailure(result){
         if(reason==='guest fault 6'&&last.missingBlock){
             details.push('Last block: '+last.name+' at '+last.last)
             details.push('Unresolved target: '+last.missingBlock)
-        }else details.push(last.name+' at '+last.last)
+        }else if(last.lastBlock)details.push('Last block: '+last.lastBlock+' ('+last.last+')')
+        else details.push(last.name+' at '+last.last)
         if(Number.isFinite(last.heapBytes))details.push('Heap '+Math.round(last.heapBytes/1048576)+' MiB')
     }
     return details.join('\n')
+}
+
+// Only send the small diagnostic subset to the local terminal. Import trace
+// rows can carry extra arguments (including file paths) after the symbol.
+export function playDiagnostics(result){
+    const last=result.records?.at(-1)
+    if(!last)return
+    const {name,last:pc,lastBlock,steps,thread,threadCount,wasmStack}=last
+    const imports=last.tail?.slice(-12).map(([from,ret,key])=>[from,ret,key])
+    return {name,pc,lastBlock,steps,thread,threadCount,wasmStack,imports}
 }
